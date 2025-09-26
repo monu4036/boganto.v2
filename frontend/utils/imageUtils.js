@@ -15,31 +15,65 @@ export const DEFAULT_IMAGES = {
  * @returns {string} Full image URL
  */
 export const getImageUrl = (imagePath, defaultImage = DEFAULT_IMAGES.ARTICLE_THUMBNAIL) => {
-  // Return default if no image path provided
-  if (!imagePath) return defaultImage;
+  // Return default if no image path provided or if it's invalid
+  if (!imagePath || imagePath === 'null' || imagePath === 'undefined' || imagePath === '') {
+    return `${API_BASE_URL}${defaultImage}`;
+  }
   
-  // If it's already a full URL, return as-is
-  if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-    return imagePath;
+  // Clean the path - remove any whitespace
+  const cleanPath = String(imagePath).trim();
+  
+  // Handle unsplash URLs - convert to local defaults
+  if (cleanPath.includes('unsplash.com')) {
+    console.warn('Unsplash URL detected, using local fallback:', cleanPath);
+    return `${API_BASE_URL}${defaultImage}`;
+  }
+  
+  // Handle localhost:5173 URLs - this should NEVER happen
+  if (cleanPath.includes('localhost:5173')) {
+    console.error('FRONTEND URL DETECTED IN IMAGE PATH:', cleanPath);
+    // Extract filename if possible, otherwise use default
+    const match = cleanPath.match(/\/uploads\/([^?]+)/);
+    if (match) {
+      return `${API_BASE_URL}/uploads/${match[1]}`;
+    }
+    return `${API_BASE_URL}${defaultImage}`;
+  }
+  
+  // If it's already a full URL with correct backend, return as-is
+  if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+    // Ensure it's pointing to our backend, not frontend
+    if (cleanPath.includes('localhost:8000') || !cleanPath.includes('localhost')) {
+      return cleanPath;
+    } else {
+      console.warn('Invalid localhost URL detected:', cleanPath);
+      return `${API_BASE_URL}${defaultImage}`;
+    }
   }
   
   // If it starts with /assets/, it's a static frontend asset
-  if (imagePath.startsWith('/assets/')) {
-    return imagePath;
+  if (cleanPath.startsWith('/assets/')) {
+    return cleanPath;
   }
   
   // If it starts with /uploads/, it should be served from backend
-  if (imagePath.startsWith('/uploads/')) {
-    return `${API_BASE_URL}${imagePath}`;
+  if (cleanPath.startsWith('/uploads/')) {
+    return `${API_BASE_URL}${cleanPath}`;
   }
   
   // If it's just a filename, assume it's in uploads directory
-  if (imagePath && !imagePath.includes('/')) {
-    return `${API_BASE_URL}/uploads/${imagePath}`;
+  if (cleanPath && !cleanPath.includes('/') && cleanPath.match(/\.(jpg|jpeg|png|webp|gif)$/i)) {
+    return `${API_BASE_URL}/uploads/${cleanPath}`;
   }
   
-  // For any other relative paths, return as-is
-  return imagePath;
+  // For any other case, try to use as relative path or fall back to default
+  if (cleanPath.match(/\.(jpg|jpeg|png|webp|gif)$/i)) {
+    return `${API_BASE_URL}/uploads/${cleanPath.replace(/^.*\//, '')}`;
+  }
+  
+  // Last resort - use default
+  console.warn('Could not process image path, using default:', cleanPath);
+  return `${API_BASE_URL}${defaultImage}`;
 };
 
 /**
@@ -63,8 +97,20 @@ export const getOptimizedImageUrl = (imagePath, options = {}) => {
  * @param {string} fallbackImage - Fallback image URL
  */
 export const handleImageError = (event, fallbackImage = DEFAULT_IMAGES.ARTICLE_THUMBNAIL) => {
-  event.target.src = fallbackImage;
-  event.target.onerror = null; // Prevent infinite error loops
+  const target = event.target;
+  const originalSrc = target.src;
+  
+  console.warn('Image failed to load:', originalSrc);
+  
+  // Prevent infinite error loops
+  target.onerror = null;
+  
+  // Try the fallback with backend URL
+  const fallbackUrl = fallbackImage.startsWith('http') ? fallbackImage : `${API_BASE_URL}${fallbackImage}`;
+  target.src = fallbackUrl;
+  
+  // Add error class for styling
+  target.classList.add('image-error');
 };
 
 /**
